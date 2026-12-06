@@ -28,8 +28,7 @@ uv build --offline
 ```
 
 Use a locally provisioned Python 3.12+ environment when offline dependencies
-are unavailable, with `PYTHONPATH=src`. Keep temporary files and caches in the
-workspace; pytest uses `.cache/pytest`.
+are unavailable, with `PYTHONPATH=src`.
 
 ## Rules
 
