@@ -1,7 +1,7 @@
 `mcp-dispatch-store` is a small versioned filesystem for named documents.
 It stores JSON values and byte documents behind one typed Python interface.
 Writes compare revisions; a unit checks several changes before making any.
-Memory and directory implementations share an executable contract.
+Memory, Git, directory and session stores share an executable contract.
 Python 3.12 or later; MIT licensed; standard library only.
 
 Install with `pip install mcp-dispatch-store`. Import the names below from
@@ -20,7 +20,7 @@ except RevisionConflict:
 
 `DocumentStore` is a runtime-checkable protocol. Its methods have the following
 signatures; `Any` means a Python value, and `Iterable` accepts a generator too.
-Both implementations provide the same methods.
+All implementations provide the same methods.
 
 | Signature | Result and guarantee |
 | --- | --- |
@@ -64,10 +64,56 @@ while applying a valid unit.
 | `DocumentMissing(name)` | `KeyError` for an absent document or unheld revision. |
 | `RevisionConflict(name: str, expected: str \| None, found: str \| None)` | `RuntimeError` with `name`, `expected` and `found` attributes describing the failed comparison. |
 | `MemoryStore(by: str \| None = None, clock: Callable[[], datetime] \| None = None)` | `atomic=True`, `history=True`. Each changing unit gets one UTC time and the given author; a naive clock is UTC, and a backward clock is clamped to the latest history time of the changed names. |
+| `GitStore(root: str \| os.PathLike[str], *, by: str \| None = None, create: bool = False)` | `atomic=True`, `history=True`. Read the current branch at HEAD. Each changing unit advances the branch by one commit and updates the touched working files. Requires the Git executable. |
+| `WorkingStore(base: DocumentStore, holder: str, keeper: WorkingCopyKeeper)` | `history=False`, with the keeper's `atomic`. Read through to the base and save session edits under a single legal name segment. |
 | `DirectoryStore(root: str \| os.PathLike[str], *, create: bool = False)` | `atomic=False`, `history=False`. Keeps documents as files, replacing each through a flushed temporary file; versions contain only the current file's modification time and no author. |
 | `copy_documents(src: DocumentStore, dst: DocumentStore, prefix: str = "", *, expect: Any) -> list[str]` | Read current source documents, copy them through one destination `apply`, and return their names. Only `expect=None` and `ANY` are accepted; other destination names remain. |
 
-Directory stores require an existing directory unless `create=True`. They write
+A Git store opens a repository at its working-tree root. With `create=True`,
+a new repository starts with an empty commit on `main`. Git records `by`
+(default `mcp-dispatch-store`) as author and committer. Reads and versions
+use committed blobs, and revisions use the content hashes described below.
+An uncommitted edit, including JSON whitespace, a missing tracked file or an
+untracked file at a touched path, raises `RevisionConflict`. Other edits and
+staged entries are left alone. The store builds commits with a temporary index.
+Git publishes the entire unit by comparing and swapping the branch ref. If
+the process dies during the subsequent working-file updates, HEAD still
+contains the whole unit, and the files that were not written yet are left as
+they were before that commit. The next unit that touches such a file finds it
+in exactly that state, takes it for a write that lagged rather than an edit,
+and brings it up to date; any other bytes are refused as an edit. A person
+who removes a file that the store's last change to it created cannot be told
+from such a lagging write, and the store writes the file again.
+
+| Session operation or value | Result and guarantee |
+| --- | --- |
+| `WorkingStore.commit() -> dict[str, str \| None]` | Submit one base unit with the revision first opened for each name. Success drops the copy. A revision conflict preserves its edits and operations and marks it conflicted. |
+| `WorkingStore.discard() -> None` | Drop the session copy and resume reading directly from the base. |
+| `WorkingStore.record(op: Any) -> None` | Append a JSON operation to the persisted list. After a conflict the caller can load this list and replay it in a fresh copy. |
+| `WorkingStore.conflicted: bool` | A marked copy remains readable and refuses writes, records and commits until discarded. |
+| `WorkingCopy` | A detached snapshot. `opened` maps each touched name to its original base revision. `changes` maps names to a `Document` or to `None` for removal. `operations`, `conflicted` and the UTC `touched_at` complete the state. |
+| `TransientKeeper()` | Holds copies in memory for the life of this keeper; they are lost when the process exits. |
+| `GitKeeper(store: GitStore)` | One commit per save on `session/<holder>`, containing the changed documents and a hidden state file. Adoption transfers the branch and its history. Git forbids `..` and a trailing `.lock` in refs, so dots in those holder names are encoded as `%2E`. |
+| `WorkingCopyKeeper` | Runtime-checkable persistence protocol. Both built-in keepers have `atomic=True`. |
+
+Reads create no session state. Each successful session mutation saves a
+detached copy before returning. Opening the same holder continues that copy.
+The directory rule also applies at commit time, so replacing a published
+file with a directory requires two base units.
+
+| Keeper member | Meaning |
+| --- | --- |
+| `atomic: bool` | Whether saving a copy survives process death whole. |
+| `load(holder) -> WorkingCopy \| None` | Read a detached snapshot, or return `None` for a holder without a copy. |
+| `save(holder, copy) -> None` | Persist the complete snapshot. |
+| `drop(holder) -> None` | Remove the holder's copy if present. |
+| `mark_conflicted(holder) -> None` | Persist the conflict mark and touch time. |
+| `orphans(idle_seconds) -> list[str]` | List holders last touched longer ago than the given interval. Git uses commit times, in whole seconds. |
+| `adopt(holder, new_holder) -> None` | Transfer the copy to an unused holder. An occupied destination raises `FileExistsError`. |
+
+`DirectoryStore` is deprecated and will be removed in 0.3. Use `GitStore`
+for filesystem-backed documents. Directory stores require an existing
+directory unless `create=True`. They write
 JSON with `readable_json` and hash its value, so whitespace-only edits do not
 change revisions. Illegal paths, hidden files, escaping symlinks and broken
 symlinks are omitted from listings; directly accessing an escaping symlink raises

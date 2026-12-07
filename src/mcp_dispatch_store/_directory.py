@@ -6,6 +6,7 @@ import contextlib
 import os
 import tempfile
 import time
+import warnings
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -63,6 +64,11 @@ class DirectoryStore:
     history = False
 
     def __init__(self, root: str | os.PathLike[str], *, create: bool = False) -> None:
+        warnings.warn(
+            "DirectoryStore will be removed in 0.3. Use GitStore.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.root = Path(root)
         if create:
             self.root.mkdir(parents=True, exist_ok=True)

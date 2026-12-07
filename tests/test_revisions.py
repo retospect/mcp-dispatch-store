@@ -38,6 +38,10 @@ SAMPLES: list[tuple[Any, str]] = [
 def test_content_revisions_are_stable(value: Any, digest: str, tmp_path: Path) -> None:
     assert api.revision_of(value) == digest
     name = "sample.bin" if isinstance(value, bytes) else "sample.json"
-    for store in (api.MemoryStore(), api.DirectoryStore(tmp_path)):
+    for store in (
+        api.MemoryStore(),
+        api.DirectoryStore(tmp_path),
+        api.GitStore(tmp_path / "git", create=True),
+    ):
         assert store.apply([api.Write(name, value, expect=None)]) == {name: digest}
         assert store.read(name).revision == digest

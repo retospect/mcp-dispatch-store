@@ -12,12 +12,15 @@ from ._copy import (
 from ._directory import (
     DirectoryStore,
 )
+from ._git import GitStore
+from ._git_keeper import GitKeeper
 from ._json import (
     canonical_json,
     document_from_bytes,
     readable_json,
     revision_of,
 )
+from ._keeper import TransientKeeper, WorkingCopy, WorkingCopyKeeper
 from ._memory import (
     MemoryStore,
 )
@@ -41,6 +44,7 @@ from ._types import (
     Version,
     Write,
 )
+from ._working import WorkingStore
 
 __all__ = [
     "ANY",
@@ -52,10 +56,16 @@ __all__ = [
     "Document",
     "DocumentMissing",
     "DocumentStore",
+    "GitKeeper",
+    "GitStore",
     "MemoryStore",
     "Restore",
     "RevisionConflict",
+    "TransientKeeper",
     "Version",
+    "WorkingCopy",
+    "WorkingCopyKeeper",
+    "WorkingStore",
     "Write",
     "canonical_json",
     "check_bytes_name",

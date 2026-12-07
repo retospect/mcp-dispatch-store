@@ -6,15 +6,15 @@ import json
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from threading import RLock
-from typing import Any, cast
 
 from ._changes import REMOVE, check_directory_rules, check_expectation, prepare_changes
 from ._json import canonical_json, revision_of
-from ._names import check_bytes_name, check_json_name, check_name, is_json_name
+from ._names import check_name, is_json_name
+from ._store import StoreMethods
 from ._types import Delete, Document, DocumentMissing, Restore, Version, Write
 
 
-class MemoryStore:
+class MemoryStore(StoreMethods):
     """All states of each name, for the lifetime of the store.
 
     Each changing unit takes one time from ``clock`` (by default, now in
@@ -60,27 +60,6 @@ class MemoryStore:
             # a fresh copy: the caller may change what it was given
             return Document(name, revision, json=json.loads(content))
         return Document(name, revision, data=content)
-
-    def read_json(self, name: str) -> Any:
-        return self.read(check_json_name(name)).json
-
-    def read_bytes(self, name: str) -> bytes:
-        return cast(bytes, self.read(check_bytes_name(name)).data)
-
-    def write_json(self, name: str, value: Any, *, expect: Any) -> str:
-        made = self.apply([Write(check_json_name(name), value, expect=expect)])
-        return cast(str, made[name])
-
-    def write_bytes(self, name: str, data: bytes, *, expect: Any) -> str:
-        made = self.apply([Write(check_bytes_name(name), data, expect=expect)])
-        return cast(str, made[name])
-
-    def restore(self, name: str, revision: str, *, expect: Any) -> str:
-        self.apply([Restore(name, revision, expect=expect)])
-        return revision
-
-    def delete(self, name: str, *, expect: Any) -> None:
-        self.apply([Delete(name, expect=expect)])
 
     def apply(
         self, changes: Iterable[Write | Delete | Restore]

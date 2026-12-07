@@ -85,3 +85,22 @@ def test_copying_with_any_overwrites_existing_documents() -> None:
 
 def test_an_empty_copy_writes_no_names() -> None:
     assert api.copy_documents(api.MemoryStore(), api.MemoryStore(), expect=None) == []
+
+
+def test_git_store_contract(tmp_path: Path) -> None:
+    check_store(lambda: api.GitStore(tmp_path / uuid.uuid4().hex, create=True), api)
+
+
+def test_memory_working_store_contract() -> None:
+    check_store(
+        lambda: api.WorkingStore(api.MemoryStore(), "holder", api.TransientKeeper()),
+        api,
+    )
+
+
+def test_git_working_store_contract(tmp_path: Path) -> None:
+    def make() -> api.WorkingStore:
+        store = api.GitStore(tmp_path / uuid.uuid4().hex, create=True)
+        return api.WorkingStore(store, "holder", api.GitKeeper(store))
+
+    check_store(make, api)
